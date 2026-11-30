@@ -525,7 +525,7 @@ details.salx .salx-pop label:hover{background:#f4f6fb}
         <div>
           <div class="card" style="margin-bottom:12px">
             <div class="card-hdr">
-              <div class="card-ttl">📊 처리 현황 <span style="font-size:9px;color:#ccd;font-weight:400">v4.76</span></div>
+              <div class="card-ttl">📊 처리 현황 <span style="font-size:9px;color:#ccd;font-weight:400">v4.77</span></div>
               <div style="display:flex;align-items:center;gap:8px">
                 <select id="dashStatusMgrFilter" onchange="renderDashStatus()" style="padding:3px 8px;font-size:12px;border:1px solid #dde;border-radius:5px;background:#fff;display:none">
                   <option value="">전체 담당자</option>
@@ -6833,6 +6833,19 @@ async function syncStaffList(){
     // STAFFS 로드 전 만들어진 담당자 드롭다운(cManager 등)을 최신 명단으로 재갱신
     //   (로그인 직후 resetAllState에서 STAFFS 로드 전에 세팅됐을 수 있음 → 퇴사자가 남는 문제 방지)
     if(document.getElementById('cManager')) setupMgrFilter('cManager',{everyone:true});
+    // 새로고침 시 마지막 화면(신고체크·지급명세서·급여관리 등)의 담당자 필터가 STAFFS 로드 전
+    //   기본 명단(퇴사자 포함)으로 먼저 만들어지므로, 로드 후 이미 만들어진 필터를 최신 명단으로 다시 채움 (선택값 유지, 2026-11-30)
+    ['txMgrFilter','pyMgrFilter','sal-mgr-filter','profit-mgr','send-mgr-filter','goji-mgr'].forEach(function(id){
+      var _s=document.getElementById(id);
+      if(_s && _s.options.length) setupMgrFilter(id);
+    });
+    var _ds=document.getElementById('dashStatusMgrFilter');
+    if(_ds && _ds.options.length){
+      var _dp=_ds.value, _o='<option value="">전체 담당자</option>';
+      STAFF_LIST.forEach(function(nm){_o+='<option value="'+nm+'">'+nm+'</option>';});
+      _o+='<option value="미배정">미배정</option>';
+      _ds.innerHTML=_o; _ds.value=_dp;
+    }
   }catch(e){ console.error('syncStaffList 실패:', e); }
 }
 
