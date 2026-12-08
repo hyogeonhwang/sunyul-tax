@@ -3407,7 +3407,7 @@ async function loadTax(){
   const activeList=clients.filter(c=>{
     if(chk[c.id]?.skip) return false;
     if(_isCorpMid && chk[c.id]?.corpMidType!=='가결산신고') return false;
-    if(_isVatPre){ var _gs=_gojiMap[c.id]?.status; if(_gs==='goji') return false; if(_gs==='none'&&!c.vatExcept) return false; }
+    if(_isVatPre){ var _gs=_gojiMap[c.id]?.status; if(_gs==='goji'&&!c.vatExcept) return false; if(_gs==='none'&&!c.vatExcept) return false; }
     return true;
   });
   const skipCnt=clients.length-activeList.length;
@@ -3439,7 +3439,7 @@ async function loadTax(){
     const mActive=list.filter(c=>{
       if(chk[c.id]?.skip) return false;
       if(_isCorpMid && chk[c.id]?.corpMidType!=='가결산신고') return false;
-      if(_isVatPre){ var _gs=_gojiMap[c.id]?.status; if(_gs==='goji') return false; if(_gs==='none'&&!c.vatExcept) return false; }
+      if(_isVatPre){ var _gs=_gojiMap[c.id]?.status; if(_gs==='goji'&&!c.vatExcept) return false; if(_gs==='none'&&!c.vatExcept) return false; }
       return true;
     });
     const mdone=mActive.filter(c=>chk[c.id]?.done).length;
@@ -3485,9 +3485,9 @@ async function loadTax(){
           <tbody>
             ${list.map(c=>{
               var gojiStatus=_gojiMap[c.id]?.status;
-              var isGoji=gojiStatus==='goji';
+              var isGoji=gojiStatus==='goji'&&!c.vatExcept; // 12/8: 예외 체크가 예정고지보다 우선
               var isNone=gojiStatus==='none'&&!c.vatExcept;
-              var isExcept=gojiStatus==='none'&&c.vatExcept;
+              var isExcept=(gojiStatus==='none'||gojiStatus==='goji')&&c.vatExcept;
               var isSkip=!!(chk[c.id]&&chk[c.id].skip);
               return `
               <tr data-cid="${c.id}" style="border-top:1px solid #f0f2f7;
@@ -3562,7 +3562,7 @@ async function loadTax(){
                     onchange="updateSmsCount()"
                     style="width:16px;height:16px;cursor:${chk[c.id]?.payAmt?'pointer':'not-allowed'};accent-color:#27ae60">`
                   }
-                </td>`:((tp!=='wht'&&tp!=='biz')&&(_gojiMap[c.id]?.status==='goji'||_gojiMap[c.id]?.status==='none'||isSkip)?'<td></td><td></td>':'')}
+                </td>`:((tp!=='wht'&&tp!=='biz')&&(isGoji||isNone||isSkip)?'<td></td><td></td>':'')}
                 ${ROLE==='admin'&&mgr==='미배정'?`<td style="padding:8px 10px">
                   <select style="font-size:12px;border:1px solid #dde;border-radius:5px;padding:3px 6px" onchange="saveTax('${key}','${c.id}','assignee',this.value)">
                     <option value="">배정 안함</option>
@@ -7368,7 +7368,7 @@ function getIncompleteClientsForDeadline(e){
       if(isJunggan){
         if(c.vatType==='면세') return false;
         if(c.type!=='법인'&&!(c.vatType==='일반'&&c.vatCycle==='분기')) return false;
-        if(gojiData[c.id]&&gojiData[c.id].status==='goji') return false;
+        if(gojiData[c.id]&&gojiData[c.id].status==='goji'&&!c.vatExcept) return false; // 12/8: 예정고지여도 '예정고지 예외 — 직접 신고' 체크면 신고 대상
         if(gojiData[c.id]&&gojiData[c.id].status==='none'&&!c.vatExcept) return false;
       } else {
         if(c.vatType==='면세') return false;
@@ -9005,12 +9005,13 @@ function renderGoji(){
   });
 
   var sent = matched.filter(function(c){return GOJI_DATA[c.id]?.sent;}).length;
+  var exN = (GOJI_TYPE==='vat1'||GOJI_TYPE==='vat2') ? matched.filter(function(c){return c.vatExcept&&!GOJI_DATA[c.id]?.sent;}).length : 0; // 12/8: 직접신고 업체는 미발송에서 뺌
   var sumEl = document.getElementById('goji-summary');
   if(sumEl) sumEl.innerHTML =
     '<span style="background:#E6F1FB;border-radius:20px;padding:3px 8px;font-size:10px;color:#185FA5">매칭 <b>'+matched.length+'개</b></span>'
     +(unmatched.length?'<span style="background:#FCEBEB;border-radius:20px;padding:3px 8px;font-size:10px;color:#A32D2D">미매칭 <b>'+unmatched.length+'개</b></span>':'')
     +'<span style="background:#EAF3DE;border-radius:20px;padding:3px 8px;font-size:10px;color:#3B6D11">발송완료 <b>'+sent+'개</b></span>'
-    +'<span style="background:#FAEEDA;border-radius:20px;padding:3px 8px;font-size:10px;color:#854F0B">미발송 <b>'+(matched.length-sent)+'개</b></span>';
+    +'<span style="background:#FAEEDA;border-radius:20px;padding:3px 8px;font-size:10px;color:#854F0B">미발송 <b>'+(matched.length-sent-exN)+'개</b></span>'+(exN?'<span style="background:#f0f2f7;border-radius:20px;padding:3px 8px;font-size:10px;color:#667">직접신고 <b>'+exN+'개</b></span>':'');
 
   var el = document.getElementById('goji-body');
   if(!el) return;
@@ -9036,8 +9037,9 @@ function renderGoji(){
     var d = GOJI_DATA[c.id]||{};
     var amt = d.amt ? Number(d.amt).toLocaleString() : '';
     var sentStyle = d.sent ? 'opacity:0.55' : '';
-    html += '<tr style="border-bottom:0.5px solid #f5f6fa;'+sentStyle+'">'
-      +'<td style="padding:8px 14px"><input type="checkbox" class="goji-chk" data-cid="'+c.id+'" onchange="updateGojiCount()"></td>'
+    var vEx = (GOJI_TYPE==='vat1'||GOJI_TYPE==='vat2') && c.vatExcept; // 12/8: 예정고지 예외(직접 신고) 업체 — 고지 납부 문자 보내지 않음
+    html += '<tr style="border-bottom:0.5px solid #f5f6fa;'+(vEx?'opacity:0.55':sentStyle)+'">'
+      +'<td style="padding:8px 14px">'+(vEx?'':'<input type="checkbox" class="goji-chk" data-cid="'+c.id+'" onchange="updateGojiCount()">')+'</td>'
       +'<td style="padding:8px 10px"><div style="font-weight:600;color:#1A3169;font-size:13px;cursor:pointer;text-decoration:underline;text-underline-offset:2px" data-cid="'+c.id+'" onclick="editClient(this.dataset.cid)">'+c.name+'</div></td>'
       +'<td style="padding:8px 10px;color:#889;font-size:11px">'+(c.manager||'-')+'</td>'
       +'<td style="padding:8px 10px;color:#889;font-size:11px">'+(c.bizNo||'-')+'</td>'
@@ -9046,7 +9048,9 @@ function renderGoji(){
       +(d.sent?'<span style="font-size:10px;color:#3B6D11">✅ 완료</span>':'<span style="font-size:10px;color:#aab">-</span>')
       +'</td>'
       +'<td style="padding:8px 10px;text-align:center">'
-      +(d.sent
+      +(vEx
+        ? '<span style="font-size:10px;padding:2px 7px;border-radius:20px;background:#FAEEDA;color:#854F0B">직접신고 · 발송 안 함</span>'
+        : d.sent
         ? '<span style="font-size:10px;padding:2px 7px;border-radius:20px;background:#EAF3DE;color:#3B6D11">발송완료</span>'
         : '<span style="font-size:10px;padding:2px 7px;border-radius:20px;background:#FAEEDA;color:#854F0B">미발송</span>')
       +'</td></tr>';
@@ -9478,7 +9482,7 @@ function renderDashStatus(){
           if(c.type!=='법인'&&!(c.vatType==='일반'&&c.vatCycle==='분기')) return false;
           // 예정고지 대상 제외 (직접신고 예외 포함)
           var gojiData=DASH_TAX_CACHE['goji_'+yr+'_vat'+(vatPd===1?'1':'2')]||{};
-          if(gojiData[c.id]?.status==='goji') return false;
+          if(gojiData[c.id]?.status==='goji'&&!c.vatExcept) return false; // 12/8: 예정고지여도 예외 체크면 신고 대상
           if(gojiData[c.id]?.status==='none'&&!c.vatExcept) return false;
           return true;
         }
