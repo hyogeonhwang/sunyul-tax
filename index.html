@@ -525,7 +525,7 @@ details.salx .salx-pop label:hover{background:#f4f6fb}
         <div>
           <div class="card" style="margin-bottom:12px">
             <div class="card-hdr">
-              <div class="card-ttl">📊 처리 현황 <span style="font-size:9px;color:#ccd;font-weight:400">v4.77</span></div>
+              <div class="card-ttl">📊 처리 현황 <span style="font-size:9px;color:#ccd;font-weight:400">v4.78</span></div>
               <div style="display:flex;align-items:center;gap:8px">
                 <select id="dashStatusMgrFilter" onchange="renderDashStatus()" style="padding:3px 8px;font-size:12px;border:1px solid #dde;border-radius:5px;background:#fff;display:none">
                   <option value="">전체 담당자</option>
@@ -4511,11 +4511,11 @@ const DL_BASE=[
   {m:9,d:10,lbl:'원천세 신고',t:'wht'},{m:10,d:10,lbl:'원천세 신고',t:'wht'},
   {m:11,d:10,lbl:'원천세 신고',t:'wht'},{m:12,d:10,lbl:'원천세 신고',t:'wht'},
   // 부가세
-  {m:1,d:25,lbl:'부가세 납부',t:'vat'},
+  // 2기 확정(7~12월)은 다음 해 1/25 마감 — 1/25 항목이 '전년' 2기 확정 (2026-12-22: 12/25 오기 삭제)
+  {m:1,d:25,lbl:'부가세 2기 확정',t:'vat'},
   {m:4,d:25,lbl:'부가세 1기 예정',t:'vat'},
   {m:7,d:25,lbl:'부가세 1기 확정',t:'vat'},
   {m:10,d:25,lbl:'부가세 2기 예정',t:'vat'},
-  {m:12,d:25,lbl:'부가세 2기 확정',t:'vat'},
   // 종합·법인세
   {m:5,d:31,lbl:'종합소득세 신고납부',t:'inc'},
   {m:6,d:30,lbl:'종합소득세 신고납부(성실신고)',t:'inc'},
@@ -7356,12 +7356,15 @@ function getIncompleteClientsForDeadline(e){
         return !closeChk[c.id]||!closeChk[c.id].done;
       }).map(function(c){return {name:c.name,manager:c.manager||'미배정'};});
     }
-    var vatPdMap={1:4,4:1,7:2,10:3,12:4};
-    var vatPd=vatPdMap[m]||1;
+    // 마감항목 월(원칙월) 기준으로 기수 판정. 1월 마감 = 전년 2기 확정 (신고체크 키는 귀속연도)
+    var _vatDueM = e.baseMon || e.m;
+    var vatPdMap={1:4,4:1,7:2,10:3};
+    var vatPd=vatPdMap[_vatDueM]||1;
+    var vatYr = _vatDueM===1 ? String(parseInt(yr)-1) : yr;
     var isJunggan=(vatPd===1||vatPd===3);
-    var cacheKey='tax_'+yr+'_vat_'+vatPd;
+    var cacheKey='tax_'+vatYr+'_vat_'+vatPd;
     var chk=DASH_TAX_CACHE[cacheKey]||{};
-    var gojiData=DASH_TAX_CACHE['goji_'+yr+'_vat'+(vatPd===1?'1':'2')]||{};
+    var gojiData=DASH_TAX_CACHE['goji_'+vatYr+'_vat'+(vatPd===1?'1':'2')]||{};
     return ALL.filter(function(c){
       if(c.type==='신고대리') return false;
       if(!isActiveInMonth(c, parseInt(yr), m)) return false;
@@ -9312,7 +9315,7 @@ async function loadDashTaxCache(){
   keys.push('tax_'+yr+'_wht_'+m); // 당월분 (직전월 마감 시 표시될 대상)
   // 부가세 (예정/확정 - pd는 1~4)
   var vatPdMap={1:4, 4:1, 7:2, 10:3};
-  if(vatPdMap[m]) keys.push('tax_'+yr+'_vat_'+vatPdMap[m]);
+  if(vatPdMap[m]) keys.push('tax_'+(m===1?String(parseInt(yr)-1):yr)+'_vat_'+vatPdMap[m]); // 1월 = 전년 2기 확정
   // 법인세
   if(m===3) keys.push('tax_'+yr+'_corp_1');
   if(m===8) keys.push('tax_'+yr+'_corp_2'); // 법인세 중간예납
@@ -9459,11 +9462,13 @@ function renderDashStatus(){
 
   // 부가세
   var vatPdMap={1:4,4:1,7:2,10:3};
-  var vatDlMap={1:{month:1,day:25},2:{month:7,day:25},3:{month:10,day:25},4:{month:4,day:25}};
+  // 기수별 마감 (마감월 = 조회월): 1기예정 4/25, 1기확정 7/25, 2기예정 10/25, 2기확정 익년 1/25
+  var vatDlMap={1:{month:4,day:25},2:{month:7,day:25},3:{month:10,day:25},4:{month:1,day:25}};
   if(vatPdMap[m]){
     var vatPd=vatPdMap[m];
+    var vatYr = m===1 ? String(parseInt(yr)-1) : yr;   // 1월 = 전년 2기 확정 (신고체크 키는 귀속연도)
     var isJunggan=(vatPd===1||vatPd===3);
-    taxTypes.push({lbl:'부가세'+(isJunggan?' (예정)':' (확정)'), docKey:'tax_'+yr+'_vat_'+vatPd,
+    taxTypes.push({lbl:'부가세'+(isJunggan?' (예정)':' (확정)'), docKey:'tax_'+vatYr+'_vat_'+vatPd,
       deadline:vatDlMap[vatPd]||{month:m,day:25},
       filter:function(c){
         if(!isActiveInMonth(c, parseInt(yr), m)) return false;
@@ -9472,7 +9477,7 @@ function renderDashStatus(){
         if(!contractOKByDue(c, parseInt(yr), _vdl.month, _vdl.day)) return false;
         // 담당자 판정: 신고체크 배부담당(assignee) 우선 → 없으면 거래처 담당자 (신고체크와 동일)
         if(effectiveMgr){
-          var _vchk=DASH_TAX_CACHE['tax_'+yr+'_vat_'+vatPd]||{};
+          var _vchk=DASH_TAX_CACHE['tax_'+vatYr+'_vat_'+vatPd]||{};
           var _asg=_vchk[c.id]&&_vchk[c.id].assignee;
           var _eff=(_asg&&_asg!=='미배정'&&_asg!=='배정 안함')?_asg:(c.manager||'미배정');
           if(_eff!==effectiveMgr) return false;
@@ -9481,7 +9486,7 @@ function renderDashStatus(){
           if(c.vatType==='면세') return false;
           if(c.type!=='법인'&&!(c.vatType==='일반'&&c.vatCycle==='분기')) return false;
           // 예정고지 대상 제외 (직접신고 예외 포함)
-          var gojiData=DASH_TAX_CACHE['goji_'+yr+'_vat'+(vatPd===1?'1':'2')]||{};
+          var gojiData=DASH_TAX_CACHE['goji_'+vatYr+'_vat'+(vatPd===1?'1':'2')]||{};
           if(gojiData[c.id]?.status==='goji'&&!c.vatExcept) return false; // 12/8: 예정고지여도 예외 체크면 신고 대상
           if(gojiData[c.id]?.status==='none'&&!c.vatExcept) return false;
           return true;
